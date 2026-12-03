@@ -156,13 +156,17 @@ describe.skipIf(!toolsAvailable)('export smoke test', () => {
     expect(video?.codec_name).toBe('hevc');
   });
 
-  const codecCases: Array<[string, ExportSettings['codec'], string, string, string]> = [
-    ['AV1 in MP4', 'av1', 'mp4', 'av1', 'aac'],
-    ['VP9 in WebM with Opus', 'vp9', 'webm', 'vp9', 'opus'],
+  const codecCases: Array<[string, ExportSettings['format'], ExportSettings['codec'], string, string]> = [
+    ['AV1 in MP4', 'mp4', 'av1', 'av1', 'aac'],
+    ['VP9 in WebM with Opus', 'webm', 'vp9', 'vp9', 'opus'],
+    ['H.264 in MOV', 'mov', 'h264', 'h264', 'aac'],
+    ['H.264 in MKV', 'mkv', 'h264', 'h264', 'aac'],
+    ['VP9 in MKV with Opus', 'mkv', 'vp9', 'vp9', 'opus'],
+    ['H.264 in AVI with MP3', 'avi', 'h264', 'h264', 'mp3'],
   ];
-  it.each(codecCases)('produces %s', (_name, codec, ext, videoCodec, audioCodec) => {
-    const output = join(dir, `codec-${codec}.${ext}`);
-    const settings: ExportSettings = { ...PRESETS.discord.settings, codec, resolution: 'p480' };
+  it.each(codecCases)('produces %s', (_name, format, codec, videoCodec, audioCodec) => {
+    const output = join(dir, `codec-${format}-${codec}.${format}`);
+    const settings: ExportSettings = { ...PRESETS.discord.settings, format, codec, resolution: 'p480' };
     execFileSync('ffmpeg', buildExportArgs(request(output, { settings })));
 
     const info = probe(output);
@@ -172,6 +176,29 @@ describe.skipIf(!toolsAvailable)('export smoke test', () => {
     expect(video?.height).toBe(854);
     expect(info.streams.find((s) => s.codec_type === 'audio')?.codec_name).toBe(audioCodec);
   });
+
+  it('produces a silent looping GIF at the chosen resolution', () => {
+    const output = join(dir, 'anim.gif');
+    execFileSync('ffmpeg', buildExportArgs(request(output, { songPath: null, settings: PRESETS.gif.settings })));
+
+    const info = probe(output);
+    expect(info.streams.map((s) => s.codec_type)).toEqual(['video']);
+    const video = info.streams[0];
+    expect(video.codec_name).toBe('gif');
+    expect(video.width).toBe(480);
+    expect(video.height).toBe(854);
+    expect(Math.abs(Number(info.format.duration) - 3)).toBeLessThan(0.2);
+  });
+
+  it('upscales to 4K and 1440p', () => {
+    for (const [resolution, width, height] of [['p2160', 2160, 3840], ['p1440', 1440, 2560]] as const) {
+      const output = join(dir, `res-${resolution}.mp4`);
+      const settings: ExportSettings = { ...PRESETS.quality.settings, resolution, quality: 'small' };
+      execFileSync('ffmpeg', buildExportArgs(request(output, { songPath: null, outPoint: 2, settings })));
+      const video = probe(output).streams.find((s) => s.codec_type === 'video');
+      expect([video?.width, video?.height]).toEqual([width, height]);
+    }
+  }, 60_000);
 
   it('removes the audio when asked', () => {
     const output = join(dir, 'no-audio.mp4');

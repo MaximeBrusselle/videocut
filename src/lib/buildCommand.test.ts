@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildExportArgs,
+  estimateSize,
   exportDuration,
   planDuration,
   validateRequest,
@@ -56,6 +57,7 @@ describe('buildExportArgs', () => {
   it('builds the full argument list for a typical export', () => {
     expect(buildExportArgs(base)).toEqual([
       '-y', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats',
+      '-hwaccel', 'auto',
       '-ss', '1.000', '-i', 'C:\\clips\\a.mp4',
       '-ss', '2.000', '-i', 'C:\\music\\s.mp3',
       '-map', '0:v:0', '-map', '1:a:0',
@@ -106,12 +108,52 @@ describe('buildExportArgs', () => {
     expect(av1.slice(av1.indexOf('-c:v'), av1.indexOf('-c:v') + 4)).toEqual(['-c:v', 'libsvtav1', '-crf', '24']);
     expect(av1).toContain('+faststart');
 
-    const vp9 = buildExportArgs(withSettings({ codec: 'vp9' }, { outputPath: 'C:\\out\\a.webm' }));
+    const vp9 = buildExportArgs(withSettings({ format: 'webm', codec: 'vp9' }, { outputPath: 'C:\\out\\a.webm' }));
     expect(vp9.slice(vp9.indexOf('-c:v'), vp9.indexOf('-c:v') + 6)).toEqual([
       '-c:v', 'libvpx-vp9', '-crf', '20', '-b:v', '0',
     ]);
     expect(vp9.slice(vp9.indexOf('-c:a'), vp9.indexOf('-c:a') + 4)).toEqual(['-c:a', 'libopus', '-b:a', '160k']);
     expect(vp9).not.toContain('+faststart');
+  });
+
+  it('uses MP3 audio in AVI and +faststart for MP4 and MOV only', () => {
+    const avi = buildExportArgs(withSettings({ format: 'avi' }));
+    expect(avi[avi.indexOf('-c:a') + 1]).toBe('libmp3lame');
+    expect(avi).not.toContain('+faststart');
+    expect(buildExportArgs(withSettings({ format: 'mov' }))).toContain('+faststart');
+    expect(buildExportArgs(withSettings({ format: 'mkv' }))).not.toContain('+faststart');
+  });
+
+  it('builds a palette-based GIF with no audio, capped at 15 fps', () => {
+    const args = buildExportArgs(withSettings(PRESETS.gif.settings, { songPath: null, outputPath: 'out/a.gif' }));
+    const vf = args[args.indexOf('-vf') + 1];
+    expect(vf).toContain('fps=15,crop=606:ih:100:0,scale=480:854');
+    expect(vf).toContain('palettegen');
+    expect(args).toContain('-loop');
+    expect(args).not.toContain('-c:a');
+    expect(args).not.toContain('-c:v');
+    expect(args.at(-1)).toBe('out/a.gif');
+  });
+
+  it('crops to 1440x2560 and 2160x3840 for the new resolutions', () => {
+    expect(buildExportArgs(withSettings({ resolution: 'p1440' }))).toContain(
+      'crop=606:ih:100:0,scale=1440:2560:flags=lanczos,setsar=1',
+    );
+    expect(buildExportArgs(withSettings({ resolution: 'p2160' }))).toContain(
+      'crop=606:ih:100:0,scale=2160:3840:flags=lanczos,setsar=1',
+    );
+  });
+
+  it('caps the frame rate only when the source is faster', () => {
+    const vf = (settings: Partial<ExportSettings>, fps = 60) =>
+      buildExportArgs(withSettings(settings, { video: { ...video, fps } }))[
+        buildExportArgs(withSettings(settings, { video: { ...video, fps } })).indexOf('-vf') + 1
+      ];
+    expect(vf({ fps: '30' })).toMatch(/^fps=30,crop=/);
+    expect(vf({ fps: '30' }, 30)).toMatch(/^crop=/);
+    expect(vf({ fps: 'original' })).toMatch(/^crop=/);
+    expect(vf({ ...PRESETS.gif.settings, fps: '10' })).toMatch(/^fps=10,crop=/);
+    expect(vf({ ...PRESETS.gif.settings, fps: 'original' })).toMatch(/^fps=15,crop=/);
   });
 
   it('maps each quality tier to a codec-specific CRF', () => {
@@ -146,7 +188,7 @@ describe('buildExportArgs', () => {
   });
 
   it('does not copy AAC audio into a WebM', () => {
-    const args = buildExportArgs(withSettings({ codec: 'vp9' }, { songPath: null }));
+    const args = buildExportArgs(withSettings({ format: 'webm', codec: 'vp9' }, { songPath: null }));
     expect(args).not.toContain('copy');
   });
 
@@ -162,7 +204,7 @@ describe('buildExportArgs', () => {
     });
 
     it('uses a plain bitrate for VP9', () => {
-      const args = buildExportArgs({ ...sized(), settings: { ...sized().settings, codec: 'vp9' } });
+      const args = buildExportArgs({ ...sized(), settings: { ...sized().settings, format: 'webm', codec: 'vp9' } });
       expect(args[args.indexOf('-b:v') + 1]).toBe('3584k');
       expect(args).not.toContain('-crf');
     });
@@ -293,6 +335,10 @@ describe('validateRequest', () => {
     const portrait = { ...base, cropEnabled: false, video: { ...video, width: 600, height: 1080 } };
     expect(validateRequest(portrait)).toEqual([]);
   });
+  it('rejects a song on a GIF export', () => {
+    expect(validateRequest({ ...base, settings: PRESETS.gif.settings }).join(' ')).toMatch(/GIFs have no sound/);
+    expect(validateRequest({ ...base, songPath: null, settings: PRESETS.gif.settings })).toEqual([]);
+  });
   it('rejects out <= in', () => {
     expect(validateRequest({ ...base, outPoint: 1 }).join(' ')).toMatch(/out point/);
   });
@@ -302,5 +348,22 @@ describe('validateRequest', () => {
   it('refuses to overwrite an input file', () => {
     expect(validateRequest({ ...base, outputPath: 'c:/clips/A.mp4' }).join(' ')).toMatch(/must differ/);
     expect(validateRequest({ ...base, outputPath: 'C:\\music\\s.mp3' }).join(' ')).toMatch(/must differ/);
+  });
+});
+
+describe('estimateSize', () => {
+  it('returns the target for a target-size export', () => {
+    expect(estimateSize(withSettings({ quality: 'size10' }))).toEqual({ bytes: 10_000_000, targeted: true });
+  });
+  it('grows with resolution and quality, and shrinks with a lower frame rate', () => {
+    const bytes = (c: Partial<ExportSettings>) => estimateSize(withSettings({ audio: 'none', ...c }))!.bytes;
+    expect(bytes({ resolution: 'p2160' })).toBeGreaterThan(bytes({ resolution: 'p1080' }));
+    expect(bytes({ quality: 'best' })).toBeGreaterThan(bytes({ quality: 'small' }));
+    expect(bytes({ fps: '15' })).toBeLessThan(bytes({ fps: 'original' }));
+    expect(bytes({ codec: 'h265' })).toBeLessThan(bytes({ codec: 'h264' }));
+  });
+  it('is null for an empty range and works for GIF', () => {
+    expect(estimateSize({ ...base, outPoint: 1 })).toBeNull();
+    expect(estimateSize(withSettings(PRESETS.gif.settings, { songPath: null }))?.bytes).toBeGreaterThan(0);
   });
 });
