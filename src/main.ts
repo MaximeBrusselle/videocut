@@ -2,6 +2,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   buildExportArgs,
+  estimateSize,
   exportDuration,
   planDuration,
   validateRequest,
@@ -15,12 +16,18 @@ import {
   AUDIO_OPTIONS,
   CODECS,
   CRF_QUALITIES,
+  FORMATS,
+  FPS_OPTIONS,
   PRESETS,
   RESOLUTIONS,
   SIZE_QUALITIES,
+  codecFor,
   containerOf,
   isAudioId,
   isCodecId,
+  isFormatId,
+  isFpsId,
+  isGif,
   isPresetId,
   isQualityId,
   isResolutionId,
@@ -29,6 +36,7 @@ import {
 } from './lib/presets';
 import { DEFAULT_SONG_FADE_IN, DEFAULT_SONG_FADE_OUT, DEFAULT_SONG_VOLUME } from './lib/songMix';
 import { store, type AppState } from './lib/state';
+import type { VideoInfo } from './lib/types';
 import { formatMmSs, parseMmSs } from './lib/time';
 import { CropOverlay } from './ui/cropOverlay';
 import { Player } from './ui/player';
@@ -71,11 +79,12 @@ function errorText(error: unknown): string {
 // ---- export menus ----------------------------------------------------------
 
 const presetSelect = $<HTMLSelectElement>('preset');
+const formatSelect = $<HTMLSelectElement>('format');
 const codecSelect = $<HTMLSelectElement>('codec');
 const resolutionSelect = $<HTMLSelectElement>('resolution');
+const fpsSelect = $<HTMLSelectElement>('fps');
 const qualitySelect = $<HTMLSelectElement>('quality');
 const audioSelect = $<HTMLSelectElement>('audio-option');
-const exportMenus = [presetSelect, codecSelect, resolutionSelect, qualitySelect, audioSelect];
 
 function addOptions(select: HTMLSelectElement | HTMLOptGroupElement, items: Array<[string, string]>): void {
   for (const [value, label] of items) select.append(new Option(label, value));
@@ -87,8 +96,9 @@ function labelled(record: Record<string, { label: string }>): Array<[string, str
 
 addOptions(presetSelect, labelled(PRESETS));
 presetSelect.append(new Option('Custom', 'custom'));
-addOptions(codecSelect, labelled(CODECS));
+addOptions(formatSelect, labelled(FORMATS));
 addOptions(resolutionSelect, labelled(RESOLUTIONS));
+addOptions(fpsSelect, labelled(FPS_OPTIONS));
 addOptions(audioSelect, labelled(AUDIO_OPTIONS));
 
 const constantQuality = document.createElement('optgroup');
@@ -101,11 +111,20 @@ qualitySelect.append(constantQuality, targetSize);
 
 function renderExportMenus(settings: ExportSettings): void {
   presetSelect.value = matchPreset(settings);
+  formatSelect.value = settings.format;
+  const { codecs } = FORMATS[settings.format];
+  codecSelect.replaceChildren();
+  addOptions(codecSelect, codecs.map<[string, string]>((id) => [id, CODECS[id].label]));
   codecSelect.value = settings.codec;
   resolutionSelect.value = settings.resolution;
+  fpsSelect.value = settings.fps;
   qualitySelect.value = settings.quality;
   audioSelect.value = settings.audio;
-  $('codec-note').textContent = CODECS[settings.codec].note;
+  const gif = isGif(settings);
+  const { busy } = store.get();
+  codecSelect.disabled = gif || codecs.length < 2 || busy;
+  qualitySelect.disabled = gif || busy;
+  audioSelect.disabled = gif || busy;
 }
 
 function updateSettings(change: Partial<ExportSettings>): void {
@@ -115,11 +134,27 @@ function updateSettings(change: Partial<ExportSettings>): void {
 presetSelect.addEventListener('change', () => {
   if (isPresetId(presetSelect.value)) store.set({ settings: { ...PRESETS[presetSelect.value].settings } });
 });
+formatSelect.addEventListener('change', () => {
+  if (!isFormatId(formatSelect.value)) return;
+  const format = formatSelect.value;
+  const { settings } = store.get();
+  const change: Partial<ExportSettings> = { format, codec: codecFor(format, settings.codec) };
+  // A GIF has no sound; leaving GIF puts the audio menu back to "Keep original".
+  if (format === 'gif') {
+    change.audio = 'none';
+    if (settings.fps === 'original') change.fps = '15';
+  }
+  else if (settings.format === 'gif') change.audio = 'keep';
+  updateSettings(change);
+});
 codecSelect.addEventListener('change', () => {
   if (isCodecId(codecSelect.value)) updateSettings({ codec: codecSelect.value });
 });
 resolutionSelect.addEventListener('change', () => {
   if (isResolutionId(resolutionSelect.value)) updateSettings({ resolution: resolutionSelect.value });
+});
+fpsSelect.addEventListener('change', () => {
+  if (isFpsId(fpsSelect.value)) updateSettings({ fps: fpsSelect.value });
 });
 qualitySelect.addEventListener('change', () => {
   if (isQualityId(qualitySelect.value)) updateSettings({ quality: qualitySelect.value });
@@ -204,7 +239,8 @@ function renderAll(s: AppState): void {
 
   $<HTMLButtonElement>('export').disabled = !s.clipPath || s.busy;
   renderExportMenus(s.settings);
-  for (const menu of exportMenus) menu.disabled = s.busy;
+  renderSizeEstimate(s);
+  for (const menu of [presetSelect, formatSelect, resolutionSelect, fpsSelect]) menu.disabled = s.busy;
   $('cancel').hidden = !s.busy;
   progressEl.hidden = !s.busy;
 }
@@ -302,23 +338,12 @@ function clearSong(): void {
 
 let exportCancelled = false;
 
-async function runExport(): Promise<void> {
-  const s = store.get();
-  if (!s.clipPath || !s.video) return;
-
-  const container = containerOf(s.settings);
-  const picked = await save({
-    defaultPath: defaultOutputPath(s.clipPath, container),
-    filters: [{ name: container === 'mp4' ? 'MP4 video' : 'WebM video', extensions: [container] }],
-  });
-  if (!picked) return;
-  const outputPath = new RegExp(`\\.${container}$`, 'i').test(picked) ? picked : `${picked}.${container}`;
-
-  const request: ExportRequest = {
-    clipPath: s.clipPath,
+function buildRequest(s: AppState, clipPath: string, video: VideoInfo, outputPath: string): ExportRequest {
+  return {
+    clipPath,
     songPath: s.songPath,
     outputPath,
-    video: s.video,
+    video,
     songDuration: s.songDuration,
     inPoint: s.inPoint,
     outPoint: s.outPoint,
@@ -331,6 +356,36 @@ async function runExport(): Promise<void> {
     settings: s.settings,
     clipAudioCodec: s.clipAudioCodec,
   };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(bytes >= 1e7 ? 0 : 1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
+function renderSizeEstimate(s: AppState): void {
+  const el = $('size-estimate');
+  const estimate = s.clipPath && s.video ? estimateSize(buildRequest(s, s.clipPath, s.video, '')) : null;
+  el.hidden = estimate === null;
+  if (estimate) {
+    el.textContent = `${estimate.targeted ? '≈' : '~'} ${formatBytes(estimate.bytes)}`;
+  }
+}
+
+async function runExport(): Promise<void> {
+  const s = store.get();
+  if (!s.clipPath || !s.video) return;
+
+  const container = containerOf(s.settings);
+  const picked = await save({
+    defaultPath: defaultOutputPath(s.clipPath, container),
+    filters: [{ name: container === 'gif' ? 'GIF animation' : `${FORMATS[container].label} video`, extensions: [container] }],
+  });
+  if (!picked) return;
+  const outputPath = new RegExp(`\\.${container}$`, 'i').test(picked) ? picked : `${picked}.${container}`;
+
+  const request = buildRequest(s, s.clipPath, s.video, outputPath);
   const errors = validateRequest(request);
   if (errors.length > 0) {
     setStatus(errors.join('\n'), true);

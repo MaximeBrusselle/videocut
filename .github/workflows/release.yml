@@ -34,9 +34,11 @@ jobs:
           releaseBody: |
             ## Changes
 
-            - Added an in-app changelog built from GitHub releases
-            - Export cancel now responds immediately
-            - UI tweaks to the player, timeline and waveform
+            - Export as MP4, MOV, MKV, AVI, WebM or GIF
+            - Added 1440p and 4K resolutions
+            - Added a frame rate setting
+            - Estimated file size shown next to the Export title
+            - GPU-accelerated decoding when available
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
