@@ -56,6 +56,7 @@ import { Player } from './ui/player';
 import { initSplitter } from './ui/splitter';
 import { Timeline } from './ui/timeline';
 import { initChangelog } from './ui/changelog';
+import { initFfmpegSetup } from './ui/ffmpegSetup';
 import { initUpdater } from './ui/updater';
 import { Waveform } from './ui/waveform';
 
@@ -650,5 +651,6 @@ void getCurrentWebview().onDragDropEvent((event) => {
   }
 });
 
+initFfmpegSetup();
 initUpdater();
 initChangelog();
