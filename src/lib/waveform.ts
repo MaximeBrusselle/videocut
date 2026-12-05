@@ -31,3 +31,11 @@ export function windowFractions(
   const left = Math.min(Math.max(songStart / songDuration, 0), 1);
   return { left, width: Math.min(windowLength / songDuration, 1 - left) };
 }
+
+/**
+ * Song time heard at `laneTime` on the clip's timeline. `songStart` is the song time at the in point, so
+ * the song lines up with the clip: one second along the lane is one second of song.
+ */
+export function songTimeAt(laneTime: number, inPoint: number, songStart: number): number {
+  return songStart + (laneTime - inPoint);
+}

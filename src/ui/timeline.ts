@@ -1,12 +1,16 @@
 import { $ } from '../lib/dom';
 
-/** Track with draggable in/out handles and a playhead. Works in seconds. */
+/** Filmstrip track with draggable in/out handles and a playhead. Works in seconds. */
 export class Timeline {
   private track = $('track');
   private range = $('range');
   private handleIn = $('handle-in');
   private handleOut = $('handle-out');
   private playhead = $('playhead');
+  private fadeLeft = $('fade-left');
+  private fadeRight = $('fade-right');
+  private inLabel = $('in-label');
+  private outLabel = $('out-label');
   private duration = 0;
   /** Track box, measured once per drag so pointer moves never force a layout. */
   private box: DOMRect | null = null;
@@ -61,10 +65,18 @@ export class Timeline {
 
   update(duration: number, inPoint: number, outPoint: number): void {
     this.duration = duration;
-    this.handleIn.style.left = `${this.percent(inPoint)}%`;
-    this.handleOut.style.left = `${this.percent(outPoint)}%`;
-    this.range.style.left = `${this.percent(inPoint)}%`;
-    this.range.style.width = `${this.percent(outPoint) - this.percent(inPoint)}%`;
+    const from = this.percent(inPoint);
+    const to = duration > 0 ? this.percent(outPoint) : 100;
+    this.handleIn.style.left = `${from}%`;
+    this.handleOut.style.left = `${to}%`;
+    this.range.style.left = `${from}%`;
+    this.range.style.width = `${to - from}%`;
+    this.fadeLeft.style.width = `${from}%`;
+    this.fadeRight.style.left = `${to}%`;
+    this.inLabel.style.left = `${from}%`;
+    this.outLabel.style.left = `${to}%`;
+    const loaded = duration > 0;
+    for (const el of [this.handleIn, this.handleOut, this.range, this.inLabel, this.outLabel, this.playhead]) el.hidden = !loaded;
   }
 
   setPlayhead(time: number): void {

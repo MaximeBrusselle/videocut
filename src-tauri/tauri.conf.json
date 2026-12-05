@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "Videocut",
-        "width": 1100,
-        "height": 820,
-        "minWidth": 900,
-        "minHeight": 700,
+        "width": 1280,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 720,
         "dragDropEnabled": true
       }
     ],

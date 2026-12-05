@@ -1,9 +1,13 @@
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
+import '@fontsource-variable/bricolage-grotesque';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   buildExportArgs,
   estimateSize,
   exportDuration,
+  outputSize,
   planDuration,
   validateRequest,
   type ExportRequest,
@@ -28,18 +32,22 @@ import {
   isFormatId,
   isFpsId,
   isGif,
-  isPresetId,
   isQualityId,
   isResolutionId,
   matchPreset,
   type ExportSettings,
+  type PresetId,
 } from './lib/presets';
 import { DEFAULT_SONG_FADE_IN, DEFAULT_SONG_FADE_OUT, DEFAULT_SONG_VOLUME } from './lib/songMix';
+import { windowFractions } from './lib/waveform';
 import { store, type AppState } from './lib/state';
 import type { VideoInfo } from './lib/types';
 import { formatMmSs, parseMmSs } from './lib/time';
 import { CropOverlay } from './ui/cropOverlay';
+import { Filmstrip } from './ui/filmstrip';
+import { OutputPreview } from './ui/outputPreview';
 import { Player } from './ui/player';
+import { initSplitter } from './ui/splitter';
 import { Timeline } from './ui/timeline';
 import { initChangelog } from './ui/changelog';
 import { initUpdater } from './ui/updater';
@@ -56,6 +64,35 @@ const player = new Player();
 const crop = new CropOverlay();
 const timeline = new Timeline();
 const waveform = new Waveform();
+const filmstrip = new Filmstrip();
+const output = new OutputPreview();
+
+const shapeVertical = $<HTMLButtonElement>('shape-vertical');
+const shapeOriginal = $<HTMLButtonElement>('shape-original');
+
+// ---- theme -----------------------------------------------------------------
+
+type Theme = 'light' | 'dark';
+const themeLight = $<HTMLButtonElement>('theme-light');
+const themeDark = $<HTMLButtonElement>('theme-dark');
+
+function applyTheme(theme: Theme): void {
+  document.documentElement.dataset.theme = theme;
+  themeLight.setAttribute('aria-checked', String(theme === 'light'));
+  themeDark.setAttribute('aria-checked', String(theme === 'dark'));
+  waveform.draw(); // the canvas reads its colours from the theme
+}
+
+function setTheme(theme: Theme): void {
+  localStorage.setItem('videocut-theme', theme);
+  applyTheme(theme);
+}
+
+applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+themeLight.addEventListener('click', () => setTheme('light'));
+themeDark.addEventListener('click', () => setTheme('dark'));
+
+initSplitter();
 
 const statusEl = $('status');
 const progressEl = $<HTMLProgressElement>('progress');
@@ -78,7 +115,7 @@ function errorText(error: unknown): string {
 
 // ---- export menus ----------------------------------------------------------
 
-const presetSelect = $<HTMLSelectElement>('preset');
+const presetCards = $('preset-cards');
 const formatSelect = $<HTMLSelectElement>('format');
 const codecSelect = $<HTMLSelectElement>('codec');
 const resolutionSelect = $<HTMLSelectElement>('resolution');
@@ -94,8 +131,37 @@ function labelled(record: Record<string, { label: string }>): Array<[string, str
   return Object.entries(record).map<[string, string]>(([id, { label }]) => [id, label]);
 }
 
-addOptions(presetSelect, labelled(PRESETS));
-presetSelect.append(new Option('Custom', 'custom'));
+/** Quick-pick cards; their order and short labels. Custom just points at the menus below. */
+const PRESET_CARDS: Array<[PresetId | 'custom', string, string]> = [
+  ['quality', 'Best', 'Original size'],
+  ['discord', 'Discord', '720p, small'],
+  ['discord10', 'Tiny', 'Under 10 MB'],
+  ['small', 'Smallest', 'H.265, 720p'],
+  ['gif', 'GIF', '480p, silent'],
+  ['custom', 'Custom', 'Your settings'],
+];
+
+const presetButtons = PRESET_CARDS.map(([id, name, sub]) => {
+  const button = document.createElement('button');
+  button.className = 'preset-card';
+  button.setAttribute('role', 'radio');
+  button.dataset.preset = id;
+  button.title = id === 'custom' ? 'Pick your own settings below' : PRESETS[id].label;
+  const nameEl = document.createElement('span');
+  nameEl.className = 'name';
+  nameEl.textContent = name;
+  const subEl = document.createElement('span');
+  subEl.className = 'sub';
+  subEl.textContent = sub;
+  button.append(nameEl, subEl);
+  button.addEventListener('click', () => {
+    if (id === 'custom') formatSelect.focus();
+    else store.set({ settings: { ...PRESETS[id].settings } });
+  });
+  presetCards.append(button);
+  return button;
+});
+
 addOptions(formatSelect, labelled(FORMATS));
 addOptions(resolutionSelect, labelled(RESOLUTIONS));
 addOptions(fpsSelect, labelled(FPS_OPTIONS));
@@ -110,7 +176,12 @@ addOptions(targetSize, labelled(SIZE_QUALITIES));
 qualitySelect.append(constantQuality, targetSize);
 
 function renderExportMenus(settings: ExportSettings): void {
-  presetSelect.value = matchPreset(settings);
+  const preset = matchPreset(settings);
+  const { busy } = store.get();
+  for (const button of presetButtons) {
+    button.setAttribute('aria-checked', String(button.dataset.preset === preset));
+    button.disabled = busy;
+  }
   formatSelect.value = settings.format;
   const { codecs } = FORMATS[settings.format];
   codecSelect.replaceChildren();
@@ -121,7 +192,6 @@ function renderExportMenus(settings: ExportSettings): void {
   qualitySelect.value = settings.quality;
   audioSelect.value = settings.audio;
   const gif = isGif(settings);
-  const { busy } = store.get();
   codecSelect.disabled = gif || codecs.length < 2 || busy;
   qualitySelect.disabled = gif || busy;
   audioSelect.disabled = gif || busy;
@@ -131,9 +201,6 @@ function updateSettings(change: Partial<ExportSettings>): void {
   store.set({ settings: { ...store.get().settings, ...change } });
 }
 
-presetSelect.addEventListener('change', () => {
-  if (isPresetId(presetSelect.value)) store.set({ settings: { ...PRESETS[presetSelect.value].settings } });
-});
 formatSelect.addEventListener('change', () => {
   if (!isFormatId(formatSelect.value)) return;
   const format = formatSelect.value;
@@ -172,8 +239,6 @@ function renderPlayhead(s: AppState): void {
   const time = formatMmSs(s.playhead, 1);
   if (timeReadout.textContent !== time) timeReadout.textContent = time;
   timeline.setPlayhead(s.playhead);
-  const inRange = s.clipPath !== null && s.playhead >= s.inPoint && s.playhead <= s.outPoint;
-  waveform.setPosition(inRange ? s.songStart + (s.playhead - s.inPoint) : null);
 }
 
 function onlyPlayheadChanged(previous: AppState, next: AppState): boolean {
@@ -195,25 +260,58 @@ function render(s: AppState): void {
 
 function renderAll(s: AppState): void {
   const v = s.video;
-  $('clip-info').textContent =
-    s.clipPath && v
-      ? `${fileName(s.clipPath)} — ${v.width}×${v.height} @ ${v.fps.toFixed(2)} fps, ${formatMmSs(s.clipDuration, 1)}`
-      : 'Drop a video here or click Open';
-  $('song-name').textContent = s.songPath
-    ? `${fileName(s.songPath)} (${formatMmSs(s.songDuration)})`
-    : 'No song — the clip keeps its own audio';
+  const clipInfo = $('clip-info');
+  if (s.clipPath && v) {
+    const name = document.createElement('strong');
+    name.textContent = fileName(s.clipPath);
+    clipInfo.replaceChildren(
+      name,
+      `${v.width}×${v.height} · ${v.fps.toFixed(2)} fps · ${formatMmSs(s.clipDuration, 1)}`,
+    );
+  } else {
+    clipInfo.textContent = 'Drop a video anywhere or click Open video';
+  }
+  $('song-name').textContent = s.songPath ? fileName(s.songPath) : 'No song';
+  $('song-meta').textContent = s.songPath
+    ? `${formatMmSs(s.songDuration)} · plays from ${formatMmSs(s.songStart, 1)}`
+    : 'The clip keeps its own audio';
+  $('open-song').textContent = s.songPath ? 'Change' : 'Choose song';
   $('in-readout').textContent = formatMmSs(s.inPoint, 2);
   $('out-readout').textContent = formatMmSs(s.outPoint, 2);
-  $('len-readout').textContent = s.clipPath ? `Length ${formatMmSs(s.outPoint - s.inPoint, 2)}` : '';
+  $('len-readout').textContent = s.clipPath ? formatMmSs(s.outPoint - s.inPoint, 2) : '–';
+  $('time-total').textContent = s.clipPath ? ` / ${formatMmSs(s.clipDuration, 1)}` : '';
 
   crop.update(v, s.cropX, s.cropEnabled);
+  output.update(v, s.cropX, s.cropEnabled);
+  if (s.clipPath && v) {
+    const size = outputSize(buildRequest(s, s.clipPath, v, ''));
+    $('output-size').textContent = `${size.width}×${size.height}`;
+  }
+  shapeVertical.setAttribute('aria-checked', String(s.cropEnabled));
+  shapeOriginal.setAttribute('aria-checked', String(!s.cropEnabled));
+  shapeVertical.disabled = s.busy;
+  shapeOriginal.disabled = s.busy;
   timeline.update(s.clipDuration, s.inPoint, s.outPoint);
   player.setRange(s.inPoint, s.outPoint);
   player.setSongStart(s.songStart);
   const mixLength = planDuration(s.inPoint, s.outPoint, s.songStart, s.songDuration).duration;
   player.setSongMix(s.songVolume, s.songFadeIn, s.songFadeOut, Math.max(mixLength, 0));
-  waveform.update(s.songDuration, s.songStart, s.outPoint - s.inPoint);
-  if (document.activeElement !== songStartInput) songStartInput.value = formatMmSs(s.songStart);
+
+  // Song lane and its overview: the window covers the part of the song that plays with the clip.
+  const hasSong = s.songPath !== null;
+  $('lane').hidden = !hasSong;
+  $('lane-empty').hidden = hasSong;
+  $('song-overview').hidden = !hasSong;
+  $('lane-name-text').textContent = s.songPath ? fileName(s.songPath) : '';
+  waveform.update(s.clipDuration, s.inPoint, s.outPoint, s.songDuration, s.songStart);
+  const used = s.clipPath ? s.outPoint - s.inPoint : 0;
+  const { left, width } = windowFractions(s.songStart, used, s.songDuration);
+  const ovWindow = $('ov-window');
+  ovWindow.style.left = `${left * 100}%`;
+  ovWindow.style.width = `${width * 100}%`;
+  $('ov-total').textContent = formatMmSs(s.songDuration);
+  $('song-end').textContent = formatMmSs(Math.min(s.songStart + used, s.songDuration), 1);
+  if (document.activeElement !== songStartInput) songStartInput.value = formatMmSs(s.songStart, 1);
 
   volumeInput.value = String(Math.round(s.songVolume * 100));
   fadeInInput.value = String(s.songFadeIn);
@@ -240,7 +338,7 @@ function renderAll(s: AppState): void {
   $<HTMLButtonElement>('export').disabled = !s.clipPath || s.busy;
   renderExportMenus(s.settings);
   renderSizeEstimate(s);
-  for (const menu of [presetSelect, formatSelect, resolutionSelect, fpsSelect]) menu.disabled = s.busy;
+  for (const menu of [formatSelect, resolutionSelect, fpsSelect]) menu.disabled = s.busy;
   $('cancel').hidden = !s.busy;
   progressEl.hidden = !s.busy;
 }
@@ -273,11 +371,13 @@ async function openClip(path: string): Promise<void> {
       cropX: centeredCropX(v.width, v.height),
       playhead: 0,
     });
+    void filmstrip.load(null, 0);
     await player.load(path, (text) => {
       if (id === openCounter) setStatus(text);
     });
     if (id !== openCounter) return;
     player.seek(0);
+    void filmstrip.load(player.source, info.duration);
     if (statusEl.textContent === 'Reading video…') setStatus('');
     if (v.colorTransfer === 'arib-std-b67' || v.colorTransfer === 'smpte2084') {
       setStatus(
@@ -415,9 +515,8 @@ async function runExport(): Promise<void> {
 // ---- controls --------------------------------------------------------------
 
 crop.onChange = (cropX) => store.set({ cropX });
-$<HTMLInputElement>('crop-enabled').addEventListener('change', (event) =>
-  store.set({ cropEnabled: (event.target as HTMLInputElement).checked }),
-);
+shapeVertical.addEventListener('click', () => store.set({ cropEnabled: true }));
+shapeOriginal.addEventListener('click', () => store.set({ cropEnabled: false }));
 
 timeline.onSeek = (time) => {
   store.set({ playhead: time }); // move the playhead right away; the video catches up
@@ -466,6 +565,7 @@ $('empty-state').addEventListener('keydown', (e) => {
   }
 });
 $('open-song').addEventListener('click', () => void chooseSong());
+$('lane-empty').addEventListener('click', () => void chooseSong());
 $('clear-song').addEventListener('click', clearSong);
 $('play').addEventListener('click', () => player.toggle());
 $('btn-start').addEventListener('click', () => player.jumpToIn());
