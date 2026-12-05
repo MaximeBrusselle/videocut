@@ -69,6 +69,7 @@ describe.skipIf(!toolsAvailable)('export smoke test', () => {
       outPoint: 4,
       songStart: 2,
       songVolume: 1,
+      clipVolume: 0,
       songFadeIn: 0,
       songFadeOut: 1,
       cropX: 100,
@@ -120,11 +121,25 @@ describe.skipIf(!toolsAvailable)('export smoke test', () => {
     const output = join(dir, 'kept-audio.mp4');
     execFileSync(
       'ffmpeg',
-      buildExportArgs(request(output, { clipPath: clipWithAudio, songPath: null, clipAudioCodec: 'aac' })),
+      buildExportArgs(
+        request(output, { clipPath: clipWithAudio, songPath: null, clipAudioCodec: 'aac', clipVolume: 1 }),
+      ),
     );
 
     const info = probe(output);
     expect(info.streams.find((s) => s.codec_type === 'audio')?.codec_name).toBe('aac');
+    expect(Math.abs(Number(info.format.duration) - 3)).toBeLessThan(0.1);
+  });
+
+  it('mixes the clip audio with the song into one audio stream', () => {
+    const output = join(dir, 'mixed.mp4');
+    execFileSync(
+      'ffmpeg',
+      buildExportArgs(request(output, { clipPath: clipWithAudio, clipAudioCodec: 'aac', clipVolume: 0.6 })),
+    );
+
+    const info = probe(output);
+    expect(info.streams.filter((s) => s.codec_type === 'audio')).toHaveLength(1);
     expect(Math.abs(Number(info.format.duration) - 3)).toBeLessThan(0.1);
   });
 

@@ -1,5 +1,5 @@
 import { DEFAULT_PRESET, PRESETS, type ExportSettings } from './presets';
-import { DEFAULT_SONG_FADE_IN, DEFAULT_SONG_FADE_OUT, DEFAULT_SONG_VOLUME } from './songMix';
+import { DEFAULT_CLIP_VOLUME, DEFAULT_SONG_FADE_IN, DEFAULT_SONG_FADE_OUT, DEFAULT_SONG_VOLUME } from './songMix';
 import { createStore } from './store';
 import type { VideoInfo } from './types';
 
@@ -14,6 +14,7 @@ export interface AppState {
   outPoint: number;
   songStart: number;
   songVolume: number;
+  clipVolume: number;
   songFadeIn: number;
   songFadeOut: number;
   /** Crop window x in source pixels. */
@@ -35,6 +36,7 @@ export const store = createStore<AppState>({
   outPoint: 0,
   songStart: 0,
   songVolume: DEFAULT_SONG_VOLUME,
+  clipVolume: DEFAULT_CLIP_VOLUME,
   songFadeIn: DEFAULT_SONG_FADE_IN,
   songFadeOut: DEFAULT_SONG_FADE_OUT,
   cropX: 0,

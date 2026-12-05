@@ -4,6 +4,17 @@ export const DEFAULT_SONG_VOLUME = 1;
 export const DEFAULT_SONG_FADE_IN = 0;
 export const DEFAULT_SONG_FADE_OUT = 1;
 
+export const DEFAULT_CLIP_VOLUME = 1;
+/** Clip volume once a song is chosen: the song replaces the clip's audio unless the user turns it up. */
+export const CLIP_VOLUME_WITH_SONG = 0;
+
+/** ffmpeg audio filters for the clip's own audio when no song is mixed in. */
+export function clipFilters(volume: number): string[] {
+  const level = Number(volume.toFixed(2));
+  if (level === 1) return [];
+  return level > 1 ? [`volume=${level}`, 'alimiter=limit=0.97'] : [`volume=${level}`];
+}
+
 /** ffmpeg audio filters for the song: volume (+ limiter when boosting), then fade in and fade out. */
 export function songFilters(volume: number, fadeIn: number, fadeOut: number, duration: number): string[] {
   const filters: string[] = [];

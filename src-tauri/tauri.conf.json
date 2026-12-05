@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "videocut",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.videocut.app",
   "build": {
     "frontendDist": "../dist",
@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "Videocut",
-        "width": 1100,
-        "height": 820,
-        "minWidth": 900,
-        "minHeight": 700,
+        "width": 1280,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 720,
         "dragDropEnabled": true
       }
     ],

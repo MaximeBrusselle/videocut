@@ -4,10 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Videocut</title>
+    <script>
+      // Set the theme before the first paint so the window never flashes the wrong colours.
+      document.documentElement.dataset.theme =
+        localStorage.getItem('videocut-theme') ||
+        (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    </script>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
-  <body class="text-base-content">
-    <main id="app" class="mx-auto flex max-w-[1100px] flex-col gap-4 p-5">
+  <body>
+    <div id="app">
       <div id="update-banner" class="alert alert-info alert-soft flex items-center gap-3 py-2 text-sm" role="status" hidden>
         <span id="update-text" class="flex-1"></span>
         <progress id="update-progress" class="progress progress-primary w-32" max="100" value="0" hidden></progress>
@@ -15,144 +21,191 @@
         <button id="update-dismiss" class="btn btn-ghost btn-sm" aria-label="Dismiss">Later</button>
       </div>
 
-      <header class="flex flex-wrap items-center gap-3">
+      <div id="ffmpeg-banner" class="alert alert-warning alert-soft flex items-center gap-3 py-2 text-sm" role="status" hidden>
+        <span id="ffmpeg-text" class="flex-1"></span>
+        <span id="ffmpeg-spinner" class="loading loading-spinner loading-sm" hidden></span>
+        <button id="ffmpeg-install" class="btn btn-primary btn-sm">Install FFmpeg</button>
+        <button id="ffmpeg-manual" class="btn btn-ghost btn-sm">Get it manually</button>
+      </div>
+
+      <header class="topbar">
         <div class="brand">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.6 7.2a3 3 0 1 0-2.4 4.8L10 14l-2.8 2a3 3 0 1 0 1.4 2.3L12 16l7 5v-2L9.8 12.8 19 6V4zM6.5 9.8a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zm0 8.9a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6z"/></svg>
+          <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
+            <defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8670F8" /><stop offset="1" stop-color="#C24ECE" /></linearGradient></defs>
+            <rect x="0.5" y="0.5" width="23" height="23" rx="6" fill="url(#brand-g)" />
+            <g transform="translate(12 12) scale(0.56) translate(-12 -12)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12" /></g>
+          </svg>
+          <span class="wordmark">videocut</span>
         </div>
-        <h1 class="text-lg font-semibold tracking-tight">Videocut</h1>
-        <span id="clip-info" class="pill ml-1">Drop a video here or click Open</span>
-        <button id="open-changelog" class="btn btn-ghost btn-sm ml-auto" title="What's new">Changelog</button>
-        <button id="open-video" class="btn btn-primary btn-sm">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
-          Open video
-        </button>
+        <span id="clip-info" class="chip-pill"></span>
+        <div class="topbar-actions">
+          <div class="segmented" role="radiogroup" aria-label="Theme">
+            <button id="theme-light" class="seg-icon" role="radio" aria-label="Light mode" title="Light mode">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+            </button>
+            <button id="theme-dark" class="seg-icon" role="radio" aria-label="Dark mode" title="Dark mode">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+            </button>
+          </div>
+          <button id="open-changelog" class="pill-btn ghost">What's new</button>
+          <button id="open-video" class="pill-btn outline">Open video</button>
+        </div>
       </header>
 
-      <section id="stage" class="card-surface">
-        <video id="video" playsinline></video>
-        <div id="crop" hidden></div>
-        <div id="empty-state" role="button" tabindex="0" aria-label="Open video">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11a2 2 0 0 1 2 2v2.6l4-2.4v9.6l-4-2.4V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
-          <strong>Drop a video here</strong>
-          <span>or use <em>Open video</em> to pick one</span>
-        </div>
-      </section>
+      <div id="workspace" class="workspace">
+        <main class="main-col">
+          <section class="preview-card" aria-label="Preview">
+            <div class="source-pane">
+              <span class="pane-label">Source</span>
+              <div id="stage">
+                <video id="video" playsinline></video>
+                <div id="crop" hidden>
+                  <span class="crop-grip left"></span>
+                  <span class="crop-grip right"></span>
+                  <span class="crop-hint">Drag to reframe</span>
+                </div>
+                <div id="empty-state" role="button" tabindex="0" aria-label="Open video">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><rect x="3" y="5" width="13" height="14" rx="2" /><path d="m16 10 5-3v10l-5-3" /></svg>
+                  <strong>Drop a video here</strong>
+                  <span>or click to pick one</span>
+                </div>
+              </div>
+            </div>
+            <div id="output-pane" class="output-pane" hidden>
+              <span class="pane-label"><span class="dot"></span>Output <span id="output-size" class="mono dim"></span></span>
+              <div class="output-slot"><div id="output-frame" class="output-frame"><canvas id="output-canvas"></canvas></div></div>
+              <div class="segmented dark" role="radiogroup" aria-label="Output shape">
+                <button id="shape-vertical" class="seg-text" role="radio">9:16 Vertical</button>
+                <button id="shape-original" class="seg-text" role="radio">Original</button>
+              </div>
+            </div>
+          </section>
 
-      <section class="card-surface flex flex-col gap-4 p-4">
-        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-          <span id="time-readout" class="time-readout justify-self-start">0:00.0</span>
-          <div class="transport flex items-center gap-2">
-            <button id="btn-start" class="btn btn-circle btn-ghost" title="Jump to in point" aria-label="Jump to in point"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
-            <button id="btn-back" class="btn btn-circle btn-ghost" title="Previous frame (Left arrow; Shift = 1 second)" aria-label="Previous frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
-            <button id="play" class="btn btn-circle btn-primary btn-lg" title="Play / Pause (Space)" aria-label="Play or pause">
-              <svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-              <svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
-            </button>
-            <button id="btn-forward" class="btn btn-circle btn-ghost" title="Next frame (Right arrow; Shift = 1 second)" aria-label="Next frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button>
-            <button id="btn-end" class="btn btn-circle btn-ghost" title="Jump to out point" aria-label="Jump to out point"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
-          </div>
-          <label class="toggle-label justify-self-end"><input id="crop-enabled" class="toggle toggle-primary toggle-sm" type="checkbox" /> Crop to 9:16</label>
-        </div>
+          <section class="card timeline-card" aria-label="Timeline">
+            <div class="transport-row">
+              <span class="time-readout mono"><span id="time-readout">0:00.0</span><span id="time-total" class="time-total"></span></span>
+              <div class="transport">
+                <button id="btn-start" class="round-btn" title="Jump to in point" aria-label="Jump to in point"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M6 6v12M18 6l-8 6 8 6z" /></svg></button>
+                <button id="btn-back" class="round-btn" title="Previous frame (Left arrow; Shift = 1 second)" aria-label="Previous frame"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="m15 6-6 6 6 6" /></svg></button>
+                <button id="play" class="play-btn" title="Play / Pause (Space)" aria-label="Play or pause">
+                  <svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 8 5.5z" /></svg>
+                  <svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+                </button>
+                <button id="btn-forward" class="round-btn" title="Next frame (Right arrow; Shift = 1 second)" aria-label="Next frame"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="m9 6 6 6-6 6" /></svg></button>
+                <button id="btn-end" class="round-btn" title="Jump to out point" aria-label="Jump to out point"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M18 6v12M6 6l8 6-8 6z" /></svg></button>
+              </div>
+              <span class="clip-length">Clip <span id="len-readout" class="mono"></span></span>
+            </div>
 
-        <div id="track">
-          <div id="range"></div>
-          <div id="handle-in" class="handle"></div>
-          <div id="handle-out" class="handle"></div>
-          <div id="playhead"></div>
-        </div>
+            <div id="timeline-area">
+              <span id="in-label" class="edge-label mono">IN <span id="in-readout">0:00.00</span></span>
+              <span id="out-label" class="edge-label mono"><span id="out-readout">0:00.00</span> OUT</span>
+              <div id="track">
+                <canvas id="film-canvas"></canvas>
+                <div id="fade-left" class="fade"></div>
+                <div id="fade-right" class="fade"></div>
+                <div id="range"></div>
+                <div id="handle-in" class="handle"></div>
+                <div id="handle-out" class="handle"></div>
+              </div>
+              <div id="lane" role="slider" tabindex="0" aria-label="Song position: drag left or right to choose the part that plays" aria-valuemin="0">
+                <canvas id="wave-canvas"></canvas>
+                <div id="lane-fade-left" class="lane-fade"></div>
+                <div id="lane-fade-right" class="lane-fade"></div>
+                <div id="wave-window"></div>
+                <span id="lane-name" class="lane-chip"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg><span id="lane-name-text"></span></span>
+                <span class="lane-drag" aria-hidden="true"><svg viewBox="0 0 24 24" class="stroke-ico"><path d="m8 7-5 5 5 5M16 7l5 5-5 5" /></svg>drag</span>
+              </div>
+              <button id="lane-empty" class="lane-empty">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg>
+                Add a song
+              </button>
+              <div id="playhead"></div>
+            </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="set-in" class="btn btn-sm btn-soft">Set in <kbd class="kbd kbd-xs">I</kbd></button>
-          <span id="in-readout" class="chip">0:00.00</span>
-          <span class="chip-sep" aria-hidden="true">→</span>
-          <button id="set-out" class="btn btn-sm btn-soft">Set out <kbd class="kbd kbd-xs">O</kbd></button>
-          <span id="out-readout" class="chip">0:00.00</span>
-          <span id="len-readout" class="pill ml-auto"></span>
-        </div>
-      </section>
+            <div id="song-overview" class="overview">
+              <span class="mono">0:00</span>
+              <div class="ov-bar" aria-hidden="true"><div id="ov-window"></div></div>
+              <span id="ov-total" class="mono"></span>
+              <label class="ov-plays">Plays from <input id="song-start" class="mini-input mono" type="text" value="0:00" size="6" /> to <span id="song-end" class="mono accent-text"></span></label>
+            </div>
 
-      <div class="grid gap-4 md:grid-cols-2">
-        <section class="card-surface flex flex-col gap-3 p-4">
-          <h2 class="section-title">Soundtrack</h2>
-          <div class="flex flex-wrap items-center gap-2">
-            <button id="open-song" class="btn btn-sm btn-soft">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg>
-              Choose song
-            </button>
-            <button id="clear-song" class="btn btn-sm btn-ghost" hidden>Remove</button>
-          </div>
-          <span id="song-name" class="muted truncate">No song — the clip keeps its own audio</span>
-          <div id="wave" class="wave" hidden>
-            <canvas id="wave-canvas"></canvas>
-            <div id="wave-window"></div>
-            <div id="wave-playhead" hidden></div>
-          </div>
-          <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <label class="flex items-center gap-2 text-sm">Start at <input id="song-start" class="input input-sm w-20 text-center font-mono" type="text" value="0:00" size="6" /></label>
-            <label class="toggle-label text-sm"><input id="preview-song" class="toggle toggle-primary toggle-sm" type="checkbox" /> Preview with song</label>
-          </div>
-          <div class="grid grid-cols-[4.5rem_1fr_4rem] items-center gap-x-3 gap-y-2 text-sm">
-            <span>Volume</span>
-            <input id="song-volume" class="range range-primary range-xs" type="range" min="0" max="200" step="5" value="100" />
-            <span id="song-volume-readout" class="chip text-center">100%</span>
-            <span>Fade in</span>
-            <input id="song-fade-in" class="range range-primary range-xs" type="range" min="0" max="5" step="0.5" value="0" />
-            <span id="song-fade-in-readout" class="chip text-center">0.0 s</span>
-            <span>Fade out</span>
-            <input id="song-fade-out" class="range range-primary range-xs" type="range" min="0" max="5" step="0.5" value="1" />
-            <span id="song-fade-out-readout" class="chip text-center">1.0 s</span>
-          </div>
-          <p id="volume-hint" class="muted m-0 text-xs" hidden>Preview plays at most 100%; the export uses the full volume.</p>
-          <p id="song-warning" class="alert alert-warning alert-soft py-2 text-sm" role="alert" hidden></p>
-        </section>
+            <div class="timeline-footer">
+              <button id="set-in" class="small-btn">Set in <kbd>I</kbd></button>
+              <button id="set-out" class="small-btn">Set out <kbd>O</kbd></button>
+              <span class="hint">Space play · ← → frame · drag the song to pick the part that plays</span>
+            </div>
+          </section>
+        </main>
 
-        <section class="card-surface flex flex-col gap-3 p-4">
-          <div class="flex items-baseline justify-between gap-3">
-            <h2 class="section-title">Export</h2>
-            <span id="size-estimate" class="muted text-sm" hidden></span>
+        <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" aria-valuemin="280" aria-valuemax="560" tabindex="0" title="Drag to resize · double-click to reset"><span class="splitter-grip"></span></div>
+
+        <aside id="side-panel" class="card side-col" aria-label="Sound and export">
+          <div class="side-scroll">
+            <h2 class="sec-title">Sound</h2>
+            <div class="song-card">
+              <div class="song-icon"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg></div>
+              <div class="song-text">
+                <span id="song-name" class="song-title"></span>
+                <span id="song-meta" class="song-meta"></span>
+              </div>
+              <button id="open-song" class="small-btn">Choose song</button>
+              <button id="clear-song" class="icon-btn" aria-label="Remove song" title="Remove song" hidden><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+            </div>
+            <div class="mix-grid">
+              <span>Video audio</span>
+              <input id="clip-volume" type="range" min="0" max="200" step="5" value="100" aria-label="Video audio volume" />
+              <span id="clip-volume-readout" class="mono">100%</span>
+              <span>Song</span>
+              <input id="song-volume" type="range" min="0" max="200" step="5" value="100" aria-label="Song volume" />
+              <span id="song-volume-readout" class="mono">100%</span>
+              <span>Fade in</span>
+              <input id="song-fade-in" type="range" min="0" max="5" step="0.5" value="0" aria-label="Fade in" />
+              <span id="song-fade-in-readout" class="mono">0.0 s</span>
+              <span>Fade out</span>
+              <input id="song-fade-out" type="range" min="0" max="5" step="0.5" value="1" aria-label="Fade out" />
+              <span id="song-fade-out-readout" class="mono">1.0 s</span>
+            </div>
+            <label class="switch-row">
+              Hear the song while previewing
+              <input id="preview-song" class="switch" type="checkbox" role="switch" />
+            </label>
+            <p id="volume-hint" class="note" hidden>Preview plays at most 100%; the export uses the full volume.</p>
+            <p id="song-warning" class="warn" role="alert" hidden></p>
+
+            <div class="divider"></div>
+
+            <div class="sec-head">
+              <h2 class="sec-title">Export</h2>
+              <span id="size-estimate" class="mono dim" hidden></span>
+            </div>
+            <div id="preset-cards" class="preset-grid" role="radiogroup" aria-label="Preset"></div>
+            <div class="settings-grid">
+              <label class="field">Format<select id="format"></select></label>
+              <label class="field">Codec<select id="codec"></select></label>
+              <label class="field">Resolution<select id="resolution"></select></label>
+              <label class="field">Frame rate<select id="fps"></select></label>
+              <label class="field">Quality<select id="quality"></select></label>
+              <label class="field">Audio<select id="audio-option"></select></label>
+            </div>
+            <p class="note">Presets fill these in. Change any setting and it becomes Custom.</p>
           </div>
-          <label class="flex flex-col gap-1.5 text-sm">
-            <span class="muted">Preset</span>
-            <select id="preset" class="select select-sm w-full"></select>
-          </label>
-          <div class="grid grid-cols-2 gap-3">
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="muted">Format</span>
-              <select id="format" class="select select-sm w-full"></select>
-            </label>
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="muted">Codec</span>
-              <select id="codec" class="select select-sm w-full"></select>
-            </label>
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="muted">Resolution</span>
-              <select id="resolution" class="select select-sm w-full"></select>
-            </label>
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="muted">Frame rate</span>
-              <select id="fps" class="select select-sm w-full"></select>
-            </label>
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="muted">Quality</span>
-              <select id="quality" class="select select-sm w-full"></select>
-            </label>
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="muted">Audio</span>
-              <select id="audio-option" class="select select-sm w-full"></select>
-            </label>
+
+          <div class="export-bar">
+            <div class="export-actions">
+              <button id="export" class="export-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                Export clip
+              </button>
+              <button id="cancel" class="small-btn" hidden>Cancel</button>
+            </div>
+            <progress id="progress" class="progress progress-primary w-full" max="100" value="0" hidden></progress>
+            <p id="status"></p>
           </div>
-          <div class="mt-auto flex flex-wrap items-center gap-3">
-            <button id="export" class="btn btn-primary">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11.2l3.6-3.6L17 12l-5 5-5-5 1.4-1.4 3.6 3.6V3zM5 19h14v2H5z"/></svg>
-              Export
-            </button>
-            <button id="cancel" class="btn btn-soft" hidden>Cancel</button>
-            <progress id="progress" class="progress progress-primary min-w-32 flex-1" max="100" value="0" hidden></progress>
-          </div>
-          <p id="status" class="m-0 min-h-[1.4em] whitespace-pre-wrap text-sm text-base-content/60"></p>
-        </section>
+        </aside>
       </div>
-    </main>
+    </div>
+
     <dialog id="changelog-dialog" class="modal">
       <div class="modal-box flex max-h-[80vh] max-w-xl flex-col gap-3">
         <h2 class="text-lg font-semibold">Changelog</h2>

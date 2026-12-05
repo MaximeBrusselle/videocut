@@ -1,4 +1,5 @@
 mod ffmpeg;
+mod install;
 mod probe;
 
 use ffmpeg::ExportState;
@@ -61,6 +62,23 @@ async fn make_proxy(app: AppHandle, input: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn ffmpeg_available() -> bool {
+    tauri::async_runtime::spawn_blocking(install::available).await.unwrap_or(false)
+}
+
+#[tauri::command]
+async fn install_ffmpeg(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || install::install(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_ffmpeg_page() -> Result<(), String> {
+    install::open_download_page()
+}
+
+#[tauri::command]
 fn clear_proxy(app: AppHandle) {
     remove_proxy(&app);
 }
@@ -78,7 +96,10 @@ pub fn run() {
             export_video,
             cancel_export,
             make_proxy,
-            clear_proxy
+            clear_proxy,
+            ffmpeg_available,
+            install_ffmpeg,
+            open_ffmpeg_page
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -11,3 +11,8 @@ export const clearProxy = () => invoke<void>('clear_proxy');
 export const onProgress = (callback: (percent: number) => void) =>
   listen<number>('progress', (event) => callback(event.payload));
 export const fileUrl = (path: string) => convertFileSrc(path);
+export const ffmpegAvailable = () => invoke<boolean>('ffmpeg_available');
+export const installFfmpeg = () => invoke<void>('install_ffmpeg');
+export const openFfmpegPage = () => invoke<void>('open_ffmpeg_page');
+export const onFfmpegInstall = (callback: (stage: string) => void) =>
+  listen<string>('ffmpeg-install', (event) => callback(event.payload));

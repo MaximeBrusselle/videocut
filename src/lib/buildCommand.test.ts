@@ -30,6 +30,7 @@ const base: ExportRequest = {
   outPoint: 4,
   songStart: 2,
   songVolume: 1,
+  clipVolume: 0,
   songFadeIn: 0,
   songFadeOut: 1,
   cropX: 100,
@@ -99,7 +100,7 @@ describe('buildExportArgs', () => {
   });
 
   it('re-encodes AAC clip audio for the Discord preset instead of copying it', () => {
-    const args = buildExportArgs({ ...base, songPath: null, settings: PRESETS.discord.settings });
+    const args = buildExportArgs({ ...base, songPath: null, clipVolume: 1, settings: PRESETS.discord.settings });
     expect(args).not.toContain('copy');
   });
 
@@ -176,7 +177,7 @@ describe('buildExportArgs', () => {
   });
 
   it('removes audio with -an and no audio map', () => {
-    const args = buildExportArgs(withSettings({ audio: 'none' }, { songPath: null }));
+    const args = buildExportArgs(withSettings({ audio: 'none' }, { songPath: null, clipVolume: 1 }));
     expect(args).toContain('-an');
     expect(args.filter((a) => a === '-map')).toHaveLength(1);
     expect(args).not.toContain('-c:a');
@@ -188,7 +189,7 @@ describe('buildExportArgs', () => {
   });
 
   it('does not copy AAC audio into a WebM', () => {
-    const args = buildExportArgs(withSettings({ format: 'webm', codec: 'vp9' }, { songPath: null }));
+    const args = buildExportArgs(withSettings({ format: 'webm', codec: 'vp9' }, { songPath: null, clipVolume: 1 }));
     expect(args).not.toContain('copy');
   });
 
@@ -268,9 +269,32 @@ describe('song mix', () => {
     expect(buildExportArgs({ ...base, songFadeOut: 0 })).not.toContain('-af');
   });
 
+  it('mixes the clip audio with the song through a filter graph when both are audible', () => {
+    const args = buildExportArgs({ ...base, clipVolume: 0.5, songVolume: 0.8, songFadeOut: 0 });
+    const graph = args[args.indexOf('-filter_complex') + 1];
+    expect(graph).toBe(
+      '[0:a:0]volume=0.5[clip];[1:a:0]volume=0.8[song];[clip][song]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97[aout]',
+    );
+    expect(args[args.indexOf('-map', args.indexOf('-map') + 1) + 1]).toBe('[aout]');
+    expect(args).not.toContain('-af');
+  });
+
+  it('uses only the song when the clip volume is 0 or the clip has no audio', () => {
+    expect(buildExportArgs({ ...base, clipVolume: 0 })).not.toContain('-filter_complex');
+    expect(buildExportArgs({ ...base, clipVolume: 1, clipAudioCodec: null })).not.toContain('-filter_complex');
+  });
+
+  it('applies the clip volume without a song and stops stream-copying the audio', () => {
+    const noSong = withSettings({ audio: 'keep' }, { songPath: null, songDuration: 0, songStart: 0, clipVolume: 1 });
+    expect(buildExportArgs(noSong)).toContain('copy');
+    const quiet = buildExportArgs({ ...noSong, clipVolume: 0.5 });
+    expect(quiet).not.toContain('copy');
+    expect(quiet[quiet.indexOf('-af') + 1]).toBe('volume=0.5');
+  });
+
   it('ignores the mix without a song', () => {
     const args = buildExportArgs(
-      withSettings({ audio: 'keep' }, { songPath: null, songDuration: 0, songStart: 0, songVolume: 0.5 }),
+      withSettings({ audio: 'keep' }, { songPath: null, songDuration: 0, songStart: 0, songVolume: 0.5, clipVolume: 1 }),
     );
     expect(args).not.toContain('-af');
   });
@@ -290,7 +314,7 @@ describe('presets', () => {
 });
 
 describe('without a song', () => {
-  const noSong: ExportRequest = { ...base, songPath: null, songDuration: 0, songStart: 0 };
+  const noSong: ExportRequest = { ...base, songPath: null, clipVolume: 1, songDuration: 0, songStart: 0 };
 
   it('uses the clip length and ignores the song fields', () => {
     expect(exportDuration(noSong)).toBe(3);
