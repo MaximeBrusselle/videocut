@@ -187,6 +187,11 @@ export class Player {
     this.seek(time);
   }
 
+  /** URL of what is being previewed (the clip or its proxy), or null before a clip is loaded. */
+  get source(): string | null {
+    return this.loaded ? this.video.currentSrc || this.video.src : null;
+  }
+
   get time(): number {
     return this.video.currentTime;
   }

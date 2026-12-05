@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampSongStart, computePeaks, windowFractions } from './waveform';
+import { clampSongStart, computePeaks, songTimeAt, windowFractions } from './waveform';
 
 describe('computePeaks', () => {
   it('takes the max absolute sample per bucket, normalised to 1', () => {
@@ -41,5 +41,17 @@ describe('windowFractions', () => {
   });
   it('is empty without a song', () => {
     expect(windowFractions(0, 5, 0)).toEqual({ left: 0, width: 0 });
+  });
+});
+
+describe('songTimeAt', () => {
+  it('plays songStart at the in point', () => {
+    expect(songTimeAt(7.5, 7.5, 36)).toBe(36);
+  });
+  it('moves one second of song per second of clip', () => {
+    expect(songTimeAt(10, 7.5, 36)).toBe(38.5);
+  });
+  it('is negative before the song begins', () => {
+    expect(songTimeAt(0, 7.5, 2)).toBe(-5.5);
   });
 });
