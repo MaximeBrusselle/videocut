@@ -76,7 +76,7 @@ pub fn command(tool: &str) -> Command {
 
 pub fn spawn_error(tool: &str, err: std::io::Error) -> String {
     if err.kind() == std::io::ErrorKind::NotFound {
-        format!("{tool} was not found on PATH. Install FFmpeg and make sure `{tool}` works in a terminal, or use videocut_bundled.exe.")
+        format!("{tool} was not found on PATH. Install FFmpeg and make sure `{tool}` works in a terminal.")
     } else {
         format!("Could not start {tool}: {err}")
     }
