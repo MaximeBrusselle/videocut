@@ -44,11 +44,9 @@ jobs:
           releaseBody: |
             ## Changes
 
-            - Export as MP4, MOV, MKV, AVI, WebM or GIF
-            - Added 1440p and 4K resolutions
-            - Added a frame rate setting
-            - Estimated file size shown next to the Export title
-            - GPU-accelerated decoding when available
+            - Redesigned UI: one screen, light/dark theme, draggable song lane
+            - Volume slider for the video's original audio, mixed with the song
+            - FFmpeg is now bundled in the installer — no separate FFmpeg install needed
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
