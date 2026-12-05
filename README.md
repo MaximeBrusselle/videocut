@@ -74,7 +74,7 @@ Videocut is a small local desktop app for one job: take **one 16:9 clip** and pr
 - 🟢 [Node.js](https://nodejs.org/) (24 recommended)
 - 🦀 [Rust](https://rustup.rs/) (1.90+) and the Visual Studio C++ Build Tools
 - 🪟 WebView2 (ships with Windows 11)
-- 🎞️ [FFmpeg](https://ffmpeg.org/) with `ffmpeg` and `ffprobe` on your `PATH` — *or* build the bundled variant below
+- 🎞️ [FFmpeg](https://ffmpeg.org/) with `ffmpeg` and `ffprobe` on your `PATH` (development only — release installers bundle FFmpeg)
 
 ### Run it
 
@@ -89,9 +89,9 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### 🎁 Bundled FFmpeg build (no FFmpeg install needed)
+### 🎁 Bundled FFmpeg build (what the installer ships)
 
-A `bundled` cargo feature embeds zstd-compressed `ffmpeg` and `ffprobe` in the executable and unpacks them to `%LOCALAPPDATA%` on first use.
+The release workflow builds with this. A `bundled` cargo feature embeds zstd-compressed `ffmpeg` and `ffprobe` in the executable and unpacks them to `%LOCALAPPDATA%` on first use.
 
 1. Put the binaries in `src-tauri/binaries/` (git-ignored):
    - `ffmpeg-x86_64-pc-windows-msvc.exe`
