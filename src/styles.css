@@ -125,8 +125,6 @@ button:disabled { cursor: default; opacity: 0.45; }
 
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; }
 .brand { display: flex; align-items: center; gap: 10px; padding-left: 4px; }
-.brand-tile { fill: var(--ink); }
-.brand-dash { stroke: var(--bg); }
 .wordmark { font-family: var(--font-display); font-weight: 700; font-size: 21px; letter-spacing: -0.02em; }
 .chip-pill {
   display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 999px;
