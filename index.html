@@ -21,10 +21,10 @@
         <button id="update-dismiss" class="btn btn-ghost btn-sm" aria-label="Dismiss">Later</button>
       </div>
 
-      <div id="ffmpeg-banner" class="alert alert-warning alert-soft flex items-center gap-3 py-2 text-sm" role="status" hidden>
-        <span id="ffmpeg-text" class="flex-1"></span>
-        <span id="ffmpeg-spinner" class="loading loading-spinner loading-sm" hidden></span>
-        <button id="ffmpeg-install" class="btn btn-primary btn-sm">Install FFmpeg</button>
+      <div id="ffmpeg-banner" class="alert flex items-center gap-3 py-2 text-sm border border-primary/50 bg-base-100 text-base-content" role="status" hidden>
+        <span id="ffmpeg-text" class="flex-1 font-medium"></span>
+        <span id="ffmpeg-spinner" class="loading loading-spinner loading-sm text-primary" hidden></span>
+        <button id="ffmpeg-install" class="btn btn-primary btn-sm disabled:bg-base-300 disabled:text-base-content/70">Install FFmpeg</button>
         <button id="ffmpeg-manual" class="btn btn-ghost btn-sm">Get it manually</button>
       </div>
 
