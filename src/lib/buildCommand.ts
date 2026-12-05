@@ -17,7 +17,7 @@ import {
   type ExportSettings,
   type RateControl,
 } from './presets';
-import { songFilters } from './songMix';
+import { clipFilters, songFilters } from './songMix';
 import { formatSeconds } from './time';
 import type { VideoInfo } from './types';
 
@@ -33,6 +33,8 @@ export interface ExportRequest {
   songStart: number;
   /** Song gain (1 = unchanged, up to 2). */
   songVolume: number;
+  /** Gain of the clip's own audio (1 = unchanged, 0 = muted, up to 2). Mixed under/over the song when both play. */
+  clipVolume: number;
   /** Song fade lengths in seconds. */
   songFadeIn: number;
   songFadeOut: number;
@@ -84,7 +86,8 @@ function audioPlan(req: ExportRequest): AudioPlan {
   if (audio === 'none') return { mode: 'none' };
   const codec = audioCodecOf(req.settings);
   if (audio === 'keep') {
-    const copyable = req.songPath === null && codec === 'aac' && req.clipAudioCodec === 'aac';
+    const copyable =
+      req.songPath === null && req.clipVolume === 1 && codec === 'aac' && req.clipAudioCodec === 'aac';
     if (copyable) return { mode: 'copy' };
     return { mode: 'encode', codec, kbps: KEEP_REENCODE_KBPS[codec] };
   }
@@ -204,6 +207,22 @@ function buildGifArgs(req: ExportRequest): string[] {
   ];
 }
 
+/** True when the clip's own audio is blended with the song (needs a filter graph). */
+function mixesClipAudio(req: ExportRequest): boolean {
+  return req.songPath !== null && req.clipAudioCodec !== null && req.clipVolume > 0;
+}
+
+/** Filter graph that applies each gain, sums clip and song without halving them, and guards against clipping. */
+function mixGraph(req: ExportRequest, duration: number): string {
+  const clip = Number(req.clipVolume.toFixed(2));
+  const song = songFilters(req.songVolume, req.songFadeIn, req.songFadeOut, duration);
+  return [
+    `[0:a:0]${clip === 1 ? 'anull' : `volume=${clip}`}[clip]`,
+    `[1:a:0]${song.length > 0 ? song.join(',') : 'anull'}[song]`,
+    '[clip][song]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97[aout]',
+  ].join(';');
+}
+
 /** Full ffmpeg argument list (without the `ffmpeg` executable itself). */
 export function buildExportArgs(req: ExportRequest): string[] {
   if (isGif(req.settings)) return buildGifArgs(req);
@@ -211,6 +230,7 @@ export function buildExportArgs(req: ExportRequest): string[] {
   const song = req.songPath;
   const codec = CODECS[req.settings.codec];
   const audio = audioPlan(req);
+  const mix = mixesClipAudio(req);
 
   const args = [
     '-y', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats',
@@ -219,7 +239,11 @@ export function buildExportArgs(req: ExportRequest): string[] {
     '-ss', formatSeconds(req.inPoint), '-i', req.clipPath,
     ...(song === null ? [] : ['-ss', formatSeconds(req.songStart), '-i', song]),
     '-map', '0:v:0',
-    ...(audio.mode === 'none' ? [] : ['-map', song === null ? '0:a:0?' : '1:a:0']),
+    ...(audio.mode === 'none'
+      ? []
+      : mix
+        ? ['-filter_complex', mixGraph(req, duration), '-map', '[aout]']
+        : ['-map', song === null ? '0:a:0?' : '1:a:0']),
     '-vf', filterChain(req),
     ...codec.videoArgs(rateControl(req)),
   ];
@@ -240,8 +264,11 @@ export function buildExportArgs(req: ExportRequest): string[] {
   } else {
     args.push('-c:a', audio.codec, '-b:a', `${audio.kbps}k`);
   }
-  if (song !== null && audio.mode !== 'none') {
-    const filters = songFilters(req.songVolume, req.songFadeIn, req.songFadeOut, duration);
+  if (audio.mode !== 'none' && !mix) {
+    const filters =
+      song !== null
+        ? songFilters(req.songVolume, req.songFadeIn, req.songFadeOut, duration)
+        : clipFilters(req.clipVolume);
     if (filters.length > 0) args.push('-af', filters.join(','));
   }
   args.push('-t', formatSeconds(duration));

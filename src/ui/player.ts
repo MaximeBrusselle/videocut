@@ -203,7 +203,6 @@ export class Player {
 
   setSong(path: string | null): void {
     this.audio.pause();
-    this.video.muted = path !== null; // a song replaces the clip's own audio
     if (path) {
       this.audio.src = fileUrl(path);
       this.songUsable = true;
@@ -211,6 +210,11 @@ export class Player {
       this.audio.removeAttribute('src');
       this.songUsable = false;
     }
+  }
+
+  /** Preview gain of the clip's own audio (capped at 100%, a <video> cannot boost). */
+  setClipVolume(volume: number): void {
+    this.video.volume = Math.min(Math.max(volume, 0), 1);
   }
 
   setSongStart(seconds: number): void {

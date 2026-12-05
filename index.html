@@ -146,7 +146,10 @@
               <button id="clear-song" class="icon-btn" aria-label="Remove song" title="Remove song" hidden><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke-ico"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
             </div>
             <div class="mix-grid">
-              <span>Volume</span>
+              <span>Video audio</span>
+              <input id="clip-volume" type="range" min="0" max="200" step="5" value="100" aria-label="Video audio volume" />
+              <span id="clip-volume-readout" class="mono">100%</span>
+              <span>Song</span>
               <input id="song-volume" type="range" min="0" max="200" step="5" value="100" aria-label="Song volume" />
               <span id="song-volume-readout" class="mono">100%</span>
               <span>Fade in</span>

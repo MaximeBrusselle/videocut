@@ -38,7 +38,13 @@ import {
   type ExportSettings,
   type PresetId,
 } from './lib/presets';
-import { DEFAULT_SONG_FADE_IN, DEFAULT_SONG_FADE_OUT, DEFAULT_SONG_VOLUME } from './lib/songMix';
+import {
+  CLIP_VOLUME_WITH_SONG,
+  DEFAULT_CLIP_VOLUME,
+  DEFAULT_SONG_FADE_IN,
+  DEFAULT_SONG_FADE_OUT,
+  DEFAULT_SONG_VOLUME,
+} from './lib/songMix';
 import { windowFractions } from './lib/waveform';
 import { store, type AppState } from './lib/state';
 import type { VideoInfo } from './lib/types';
@@ -99,6 +105,7 @@ const progressEl = $<HTMLProgressElement>('progress');
 const songStartInput = $<HTMLInputElement>('song-start');
 const previewSongInput = $<HTMLInputElement>('preview-song');
 const volumeInput = $<HTMLInputElement>('song-volume');
+const clipVolumeInput = $<HTMLInputElement>('clip-volume');
 const fadeInInput = $<HTMLInputElement>('song-fade-in');
 const fadeOutInput = $<HTMLInputElement>('song-fade-out');
 
@@ -319,7 +326,11 @@ function renderAll(s: AppState): void {
   $('song-volume-readout').textContent = `${Math.round(s.songVolume * 100)}%`;
   $('song-fade-in-readout').textContent = `${s.songFadeIn.toFixed(1)} s`;
   $('song-fade-out-readout').textContent = `${s.songFadeOut.toFixed(1)} s`;
-  $('volume-hint').hidden = !s.songPath || s.songVolume <= 1;
+  clipVolumeInput.value = String(Math.round(s.clipVolume * 100));
+  $('clip-volume-readout').textContent = `${Math.round(s.clipVolume * 100)}%`;
+  clipVolumeInput.disabled = s.clipAudioCodec === null;
+  player.setClipVolume(s.clipVolume);
+  $('volume-hint').hidden = Math.max(s.songPath ? s.songVolume : 0, s.clipVolume) <= 1;
   for (const input of [volumeInput, fadeInInput, fadeOutInput]) input.disabled = !s.songPath;
 
   const warning = $('song-warning');
@@ -411,7 +422,13 @@ async function chooseSong(): Promise<void> {
       setStatus('That file has no audio stream.', true);
       return;
     }
-    store.set({ songPath: picked, songDuration: info.duration, songStart: 0, ...DEFAULT_MIX });
+    store.set({
+      songPath: picked,
+      songDuration: info.duration,
+      songStart: 0,
+      ...DEFAULT_MIX,
+      clipVolume: CLIP_VOLUME_WITH_SONG,
+    });
     songStartInput.value = '0:00';
     player.setSong(picked);
     previewSongInput.disabled = false;
@@ -426,7 +443,13 @@ async function chooseSong(): Promise<void> {
 
 function clearSong(): void {
   if (store.get().busy) return;
-  store.set({ songPath: null, songDuration: 0, songStart: 0, ...DEFAULT_MIX });
+  store.set({
+    songPath: null,
+    songDuration: 0,
+    songStart: 0,
+    ...DEFAULT_MIX,
+    clipVolume: DEFAULT_CLIP_VOLUME,
+  });
   songStartInput.value = '0:00';
   previewSongInput.checked = false;
   player.setPreviewSong(false);
@@ -449,6 +472,7 @@ function buildRequest(s: AppState, clipPath: string, video: VideoInfo, outputPat
     outPoint: s.outPoint,
     songStart: s.songStart,
     songVolume: s.songVolume,
+    clipVolume: s.clipVolume,
     songFadeIn: s.songFadeIn,
     songFadeOut: s.songFadeOut,
     cropX: s.cropX,
@@ -584,6 +608,7 @@ $('cancel').addEventListener('click', () => {
 
 waveform.onStart = (songStart) => store.set({ songStart });
 volumeInput.addEventListener('input', () => store.set({ songVolume: Number(volumeInput.value) / 100 }));
+clipVolumeInput.addEventListener('input', () => store.set({ clipVolume: Number(clipVolumeInput.value) / 100 }));
 fadeInInput.addEventListener('input', () => store.set({ songFadeIn: Number(fadeInInput.value) }));
 fadeOutInput.addEventListener('input', () => store.set({ songFadeOut: Number(fadeOutInput.value) }));
 
