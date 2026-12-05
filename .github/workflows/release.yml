@@ -34,9 +34,9 @@ jobs:
           releaseBody: |
             ## Changes
 
-            - Redesigned UI: one screen, light/dark theme, draggable song lane
-            - Volume slider for the video's original audio, mixed with the song
             - Videocut offers to install FFmpeg for you on first start if it is missing
+            - New app logo
+            - The FFmpeg install banner is easier to read, in light and dark mode
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
